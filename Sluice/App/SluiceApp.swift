@@ -1,17 +1,25 @@
 import SwiftUI
+import SluiceCore
 
 @main
 struct SluiceApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        MenuBarScene(coordinator: appDelegate.coordinator)
-
-        Settings {
-            PreferencesWindow()
-                .environmentObject(appDelegate.coordinator)
+        Window("Sluice", id: MainWindow.id) {
+            MainView()
+                .environment(appDelegate.coordinator)
+                .frame(minWidth: MainView.minimumWindowSize.width, minHeight: MainView.minimumWindowSize.height)
+                .background(MainWindowTracker())
+                // The desktop shows through the whole window, not only the sidebar.
+                .containerBackground(.ultraThinMaterial, for: .window)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         }
-        // Hidden titlebar lets the sidebar's material reach the window edge.
-        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 860, height: 560)
+        .windowToolbarStyle(.unified)
+        .defaultLaunchBehavior(.suppressed)
+        .handlesExternalEvents(matching: [MainWindow.openEventURL])
+
+        MenuBarScene(coordinator: appDelegate.coordinator)
     }
 }

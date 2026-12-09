@@ -10,22 +10,23 @@ public enum RuleStoreError: Error {
     case invalidVersion(Int)
 }
 
+extension RuleStoreError: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .malformedConfig(let underlying):
+            return "rules.json is not valid: \(underlying)"
+        case .invalidVersion(let version):
+            return "rules.json has version \(version); this Sluice reads version 1."
+        }
+    }
+}
+
 public final class FileSystemRuleStore: RuleStore {
     private let directory: URL
     private let fileName: String
 
     public init(directory: URL? = nil, fileName: String = "rules.json") throws {
-        if let directory {
-            self.directory = directory
-        } else {
-            let appSupport = try FileManager.default.url(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: true
-            )
-            self.directory = appSupport.appendingPathComponent("Sluice", isDirectory: true)
-        }
+        self.directory = try directory ?? SluiceIdentity.supportDirectory()
         self.fileName = fileName
         try FileManager.default.createDirectory(
             at: self.directory,

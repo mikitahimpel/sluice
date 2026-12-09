@@ -1,5 +1,6 @@
 import Foundation
 import SluiceCore
+import SluiceSystem
 
 @MainActor
 final class BrowserDisplayNameResolver {

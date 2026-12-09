@@ -1,17 +1,14 @@
 import AppKit
 import SwiftUI
-import SluiceCore
+import SluiceSystem
 
+/// A borderless floating panel for the ⌥-click chooser. The SwiftUI view draws its own
+/// glass, so the panel itself is transparent.
 @MainActor
-final class OverridePickerWindowController: NSWindowController {
-    private let urls: [URL]
-    private let browsers: [AppInfo]
+final class OverridePickerWindowController: NSWindowController, NSWindowDelegate {
     private let onPick: (String) -> Void
     private let onCancel: () -> Void
-
-    private var didPick: Bool = false
-    private var didCancel: Bool = false
-    private var keyMonitor: Any?
+    private var finished = false
 
     init(
         urls: [URL],
@@ -19,58 +16,36 @@ final class OverridePickerWindowController: NSWindowController {
         onPick: @escaping (String) -> Void,
         onCancel: @escaping () -> Void
     ) {
-        self.urls = urls
-        self.browsers = browsers
         self.onPick = onPick
         self.onCancel = onCancel
 
         let panel = OverridePickerPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 380),
-            styleMask: [.titled, .fullSizeContentView, .hudWindow, .nonactivatingPanel],
+            contentRect: .zero,
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
         panel.isFloatingPanel = true
-        panel.becomesKeyOnlyIfNeeded = false
+        panel.level = .floating
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.isMovableByWindowBackground = true
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
-
         super.init(window: panel)
 
-        panel.cancelHandler = { [weak self] in
-            self?.handleCancel()
-        }
-
-        let rootView = OverridePickerView(
+        let view = OverridePickerView(
             urls: urls,
             browsers: browsers,
-            onPick: { [weak self] bundleID in
-                self?.handlePick(bundleID)
-            },
-            onCancel: { [weak self] in
-                self?.handleCancel()
-            }
+            onPick: { [weak self] bundleID in self?.finish(picked: bundleID) },
+            onCancel: { [weak self] in self?.finish(picked: nil) }
         )
-
-        let hosting = NSHostingView(rootView: rootView)
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        if let contentView = panel.contentView {
-            contentView.addSubview(hosting)
-            NSLayoutConstraint.activate([
-                hosting.topAnchor.constraint(equalTo: contentView.topAnchor),
-                hosting.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-                hosting.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-                hosting.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            ])
-        } else {
-            panel.contentView = hosting
-        }
-
+        let hosting = NSHostingView(rootView: view)
+        hosting.sizingOptions = [.preferredContentSize]
+        panel.contentView = hosting
+        panel.setContentSize(hosting.fittingSize)
         panel.delegate = self
     }
 
@@ -81,76 +56,37 @@ final class OverridePickerWindowController: NSWindowController {
 
     func present() {
         if let screen = NSScreen.main, let window {
-            let frame = window.frame
             let visible = screen.visibleFrame
-            let originX = visible.midX - frame.width / 2
-            let originY = visible.midY - frame.height / 2 + visible.height * 0.1
-            window.setFrameOrigin(NSPoint(x: originX, y: originY))
+            let origin = NSPoint(
+                x: visible.midX - window.frame.width / 2,
+                y: visible.midY - window.frame.height / 2 + visible.height * 0.1
+            )
+            window.setFrameOrigin(origin)
         }
-
-        // Sluice runs LSUIElement so it has no Dock presence; for a user-initiated
-        // override the panel must accept first-responder focus, so we deliberately
-        // promote the app here. This is the only path that steals focus.
-        NSApp.activate(ignoringOtherApps: true)
-        showWindow(nil)
+        // The only path where Sluice takes focus: the chooser needs the keyboard.
+        NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
-
-        installKeyMonitor()
     }
 
-    private func installKeyMonitor() {
-        guard keyMonitor == nil else { return }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
-            if event.window === self.window, event.keyCode == 53 {
-                self.handleCancel()
-                return nil
-            }
-            return event
-        }
-    }
-
-    private func removeKeyMonitor() {
-        if let monitor = keyMonitor {
-            NSEvent.removeMonitor(monitor)
-            keyMonitor = nil
-        }
-    }
-
-    private func handlePick(_ bundleID: String) {
-        guard !didPick, !didCancel else { return }
-        didPick = true
-        removeKeyMonitor()
-        onPick(bundleID)
-        close()
-    }
-
-    private func handleCancel() {
-        guard !didPick, !didCancel else { return }
-        didCancel = true
-        removeKeyMonitor()
-        onCancel()
-        close()
-    }
-}
-
-extension OverridePickerWindowController: NSWindowDelegate {
-    func windowWillClose(_ notification: Notification) {
-        removeKeyMonitor()
-        if !didPick, !didCancel {
-            didCancel = true
+    private func finish(picked bundleID: String?) {
+        guard !finished else { return }
+        finished = true
+        if let bundleID {
+            onPick(bundleID)
+        } else {
             onCancel()
         }
+        close()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        finish(picked: nil)
     }
 }
 
+/// Stays up until a browser is picked or Escape is pressed. It doesn't close when it
+/// loses focus: the app the link was clicked in can take focus back right after the click.
 private final class OverridePickerPanel: NSPanel {
-    var cancelHandler: (() -> Void)?
-
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
-
-    override func cancelOperation(_ sender: Any?) {
-        cancelHandler?()
-    }
 }

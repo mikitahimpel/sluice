@@ -1,120 +1,103 @@
 import SwiftUI
-import SluiceCore
+import SluiceSystem
 
+/// The browser chooser shown for an ⌥-click: a glass panel of browser icons. Click one,
+/// or press its number; Escape cancels.
 struct OverridePickerView: View {
     let urls: [URL]
     let browsers: [AppInfo]
     let onPick: (String) -> Void
     let onCancel: () -> Void
 
-    @State private var search: String = ""
-    @FocusState private var searchFocused: Bool
+    @FocusState private var focused: Bool
 
-    private var filteredBrowsers: [AppInfo] {
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return browsers }
-        return browsers.filter { app in
-            app.displayName.range(of: query, options: .caseInsensitive) != nil
-                || app.bundleID.range(of: query, options: .caseInsensitive) != nil
-        }
-    }
-
-    private var headerTitle: String {
-        urls.count == 1 ? "Open URL in…" : "Open \(urls.count) URLs in…"
-    }
-
-    private var headerSubtitle: String {
-        guard let first = urls.first else { return "" }
-        let raw = first.host ?? first.absoluteString
-        let limit = 56
-        if raw.count <= limit { return raw }
-        return String(raw.prefix(limit - 1)) + "…"
-    }
+    /// Browsers past nine have no number key but can still be clicked.
+    private static let numberedBrowserLimit = 9
+    private static let columns = [GridItem(.adaptive(minimum: 84), spacing: 8)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(headerTitle)
+                Text(urls.count == 1 ? "Open Link In" : "Open \(urls.count) Links In")
                     .font(.headline)
-                Text(headerSubtitle)
-                    .font(.caption)
+                Text(urls.first?.host() ?? urls.first?.absoluteString ?? "")
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .truncationMode(.tail)
+                    .truncationMode(.middle)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
 
-            TextField("Filter browsers", text: $search)
-                .textFieldStyle(.roundedBorder)
-                .focused($searchFocused)
-                .onSubmit {
-                    // Only commit when the user has typed a filter — pressing
-                    // Return with an empty field would otherwise open whichever
-                    // browser sorts first, which is a surprise.
-                    guard !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                          let first = filteredBrowsers.first else { return }
-                    onPick(first.bundleID)
-                }
-                .padding(.horizontal, 14)
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    if filteredBrowsers.isEmpty {
-                        Text("No browsers match")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                    } else {
-                        ForEach(filteredBrowsers) { browser in
-                            OverridePickerRow(app: browser) {
-                                onPick(browser.bundleID)
-                            }
+            GlassEffectContainer(spacing: 8) {
+                LazyVGrid(columns: Self.columns, spacing: 8) {
+                    ForEach(Array(browsers.enumerated()), id: \.element.id) { index, browser in
+                        BrowserTile(
+                            browser: browser,
+                            shortcut: index < Self.numberedBrowserLimit ? index + 1 : nil
+                        ) {
+                            onPick(browser.bundleID)
                         }
                     }
                 }
-                .padding(.vertical, 4)
             }
 
-            HStack {
-                Spacer()
-                Text("Esc to cancel")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            .padding(.bottom, 10)
+            Text("Press a number, or Esc to cancel")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity)
         }
-        .frame(width: 360, height: 380)
-        .onAppear {
-            searchFocused = true
+        .padding(18)
+        .frame(width: 380)
+        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onKeyPress(characters: .decimalDigits) { press in
+            pick(number: press.characters)
         }
+        .onKeyPress(.escape) {
+            onCancel()
+            return .handled
+        }
+        .onAppear { focused = true }
+    }
+
+    private func pick(number: String) -> KeyPress.Result {
+        guard let digit = Int(number), digit >= 1, digit <= min(browsers.count, Self.numberedBrowserLimit) else {
+            return .ignored
+        }
+        onPick(browsers[digit - 1].bundleID)
+        return .handled
     }
 }
 
-private struct OverridePickerRow: View {
-    let app: AppInfo
-    let onPick: () -> Void
-
-    @State private var hovered: Bool = false
+private struct BrowserTile: View {
+    let browser: AppInfo
+    let shortcut: Int?
+    let action: () -> Void
 
     var body: some View {
-        Button(action: onPick) {
-            AppRow(app: app, iconSize: 18, showBundleID: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 5)
-                .padding(.horizontal, 14)
-                .contentShape(Rectangle())
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(hovered ? DS.SurfaceFill.rowHover : Color.clear)
-                        .padding(.horizontal, 8)
-                )
+        Button(action: action) {
+            VStack(spacing: 6) {
+                AppIcon(app: browser, size: 40)
+                Text(browser.displayName)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .overlay(alignment: .topTrailing) {
+                if let shortcut {
+                    Text("\(shortcut)")
+                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(6)
+                }
+            }
+            .contentShape(.rect(cornerRadius: 16))
         }
         .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .animation(DS.Motion.hover, value: hovered)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
+        .help(browser.bundleID)
     }
 }

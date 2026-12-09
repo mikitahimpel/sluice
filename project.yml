@@ -2,18 +2,21 @@ name: Sluice
 options:
   bundleIdPrefix: com.mikitahimpel
   deploymentTarget:
-    macOS: "14.0"
+    macOS: "26.0"
   developmentLanguage: en
   createIntermediateGroups: true
 
 packages:
   SluiceCore:
     path: .
+  ArgumentParser:
+    url: https://github.com/apple/swift-argument-parser
+    from: 1.5.0
 
 settings:
   base:
-    SWIFT_VERSION: "5.9"
-    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
 
 targets:
@@ -28,10 +31,10 @@ targets:
       path: Sluice/App/Info.plist
       properties:
         LSUIElement: true
-        LSMinimumSystemVersion: "14.0"
+        LSMinimumSystemVersion: "26.0"
         CFBundleDisplayName: Sluice
-        CFBundleShortVersionString: "0.1.7"
-        CFBundleVersion: "8"
+        CFBundleShortVersionString: "0.2.0"
+        CFBundleVersion: "9"
         LSApplicationCategoryType: public.app-category.utilities
         NSHumanReadableCopyright: "Copyright © 2026 Mikita Himpel"
         CFBundleURLTypes:
@@ -43,6 +46,10 @@ targets:
             CFBundleURLSchemes: [https]
             CFBundleTypeRole: Viewer
             LSHandlerRank: Default
+          - CFBundleURLName: Sluice command
+            CFBundleURLSchemes: [sluice]
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Owner
         CFBundleDocumentTypes:
           - CFBundleTypeName: HTML document
             CFBundleTypeRole: Viewer
@@ -52,8 +59,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mikitahimpel.sluice
         PRODUCT_NAME: Sluice
-        MARKETING_VERSION: "0.1.7"
-        CURRENT_PROJECT_VERSION: "8"
+        MARKETING_VERSION: "0.2.0"
+        CURRENT_PROJECT_VERSION: "9"
         CODE_SIGN_STYLE: Manual
         CODE_SIGN_IDENTITY: "-"
         DEVELOPMENT_TEAM: ""
@@ -63,6 +70,41 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
     dependencies:
       - package: SluiceCore
+        product: SluiceCore
+      - package: SluiceCore
+        product: SluiceSystem
+      # The CLI ships inside the app; the Homebrew cask links it onto PATH.
+      - target: sluice-cli
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
+
+  sluice-cli:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Sources/sluice
+    dependencies:
+      - package: SluiceCore
+        product: SluiceCore
+      - package: SluiceCore
+        product: SluiceSystem
+      - package: ArgumentParser
+    settings:
+      base:
+        PRODUCT_NAME: sluice
+        # Distinct from the app's module "Sluice" on a case-insensitive disk.
+        PRODUCT_MODULE_NAME: SluiceCLI
+        PRODUCT_BUNDLE_IDENTIFIER: com.mikitahimpel.sluice.cli
+        GENERATE_INFOPLIST_FILE: YES
+        CREATE_INFOPLIST_SECTION_IN_BINARY: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        DEVELOPMENT_TEAM: ""
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
 
   SluiceTests:
     type: bundle.unit-test

@@ -10,22 +10,23 @@ public enum RuleStoreError: Error {
     case invalidVersion(Int)
 }
 
+extension RuleStoreError: CustomStringConvertible {
+    public var description: String {
+        switch self {
+        case .malformedConfig(let underlying):
+            return "rules.json is not valid: \(underlying)"
+        case .invalidVersion(let version):
+            return "rules.json has version \(version); this Sluice reads version 1."
+        }
+    }
+}
+
 public final class FileSystemRuleStore: RuleStore {
     private let directory: URL
     private let fileName: String
 
     public init(directory: URL? = nil, fileName: String = "rules.json") throws {
-        if let directory {
-            self.directory = directory
-        } else {
-            let appSupport = try FileManager.default.url(
-                for: .applicationSupportDirectory,
-                in: .userDomainMask,
-                appropriateFor: nil,
-                create: true
-            )
-            self.directory = appSupport.appendingPathComponent("Sluice", isDirectory: true)
-        }
+        self.directory = try directory ?? SluiceIdentity.supportDirectory()
         self.fileName = fileName
         try FileManager.default.createDirectory(
             at: self.directory,
@@ -35,10 +36,6 @@ public final class FileSystemRuleStore: RuleStore {
 
     public var fileURL: URL {
         directory.appendingPathComponent(fileName)
-    }
-
-    private var tempURL: URL {
-        directory.appendingPathComponent(fileName + ".tmp")
     }
 
     public func load() throws -> RuleSet {
@@ -59,16 +56,19 @@ public final class FileSystemRuleStore: RuleStore {
         return ruleSet
     }
 
+    /// Writes through a symbolic link instead of replacing it, so `rules.json` can be a link
+    /// into a dotfiles checkout (fleet's `checkoutLinks`) and edits land in that checkout.
     public func save(_ ruleSet: RuleSet) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(ruleSet)
-        let tmp = tempURL
-        let target = fileURL
-        if FileManager.default.fileExists(atPath: tmp.path) {
-            try FileManager.default.removeItem(at: tmp)
+        let destination = fileURL.resolvingSymlinksInPath()
+        let temporary = destination.deletingLastPathComponent()
+            .appendingPathComponent(destination.lastPathComponent + ".tmp")
+        if FileManager.default.fileExists(atPath: temporary.path) {
+            try FileManager.default.removeItem(at: temporary)
         }
-        try data.write(to: tmp, options: .atomic)
-        _ = try FileManager.default.replaceItemAt(target, withItemAt: tmp)
+        try data.write(to: temporary, options: .atomic)
+        _ = try FileManager.default.replaceItemAt(destination, withItemAt: temporary)
     }
 }

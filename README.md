@@ -22,23 +22,46 @@ curl -fsSL https://raw.githubusercontent.com/mikitahimpel/sluice/main/install.sh
 
 **Manual:** download the latest [release zip](https://github.com/mikitahimpel/sluice/releases/latest), unzip, drag into `/Applications`.
 
-After installing: System Settings → Default web browser → Sluice. Then add routing rules from the menu bar icon.
+After installing: System Settings → Default web browser → Sluice (or `sluice make-default`). Then add routing rules from the menu bar icon, the Sluice window, or the CLI.
 
-Requires macOS 14 (Sonoma) or later. Builds are notarized by Apple, so Gatekeeper accepts them without warnings.
+Requires macOS 26 (Tahoe) or later. Builds are notarized by Apple, so Gatekeeper accepts them without warnings.
 
-## Features (v1)
+## Features
 
 - Register as system default browser
 - Route URLs to any installed browser based on rules
 - Match by source app (which app the click came from)
 - Match by URL host pattern (`*.figma.com` → Figma desktop)
-- Menu bar app — no dock icon, no focus stealing
-- Visual rule editor with app/browser pickers
-- Recent routes log for debugging
-- Hold ⌥ at click time for one-off browser override
+- Menu bar app with no Dock icon; the menu bar icon can be turned off
+- A native macOS 26 window: rules, a live link tester, recent activity, settings
+- Hold ⌥ at click time to pick the browser from a glass chooser
 - Universal-link / tracking-redirect unwrapping
 - Per-Chrome-profile routing
-- Import/export rules as JSON
+- Import/export rules as JSON, or write them with any AI chat
+- The `sluice` command-line tool, and a skill that teaches coding agents to use it
+
+## Command line
+
+The app ships `sluice` in `Sluice.app/Contents/Helpers/`; the Homebrew cask links it onto
+your PATH. Every change reaches the running app at once.
+
+```sh
+sluice status                                      # receiving links? fallback, rules
+sluice rules add --from Slack --open Chrome --profile "Profile 1"
+sluice rules add --host '*.figma.com' --open Figma --at 1
+sluice rules                                       # list, in the order they run
+sluice test https://figma.com/file/x --from Slack  # where would it open, and why
+sluice log                                         # what Sluice did recently
+sluice fallback Safari
+sluice menubar hide                                # run `sluice settings` to open the window
+```
+
+`sluice --help` lists the rest. Listings take `--json`.
+
+## Agent skill
+
+[`skills/sluice/SKILL.md`](skills/sluice/SKILL.md) teaches Claude Code (or any agent that
+reads skills) to manage Sluice with the CLI. Link or copy it into `~/.claude/skills/sluice/`.
 
 ## Architecture
 
@@ -46,7 +69,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Building
 
-Requires macOS 13+, Xcode 15+, [XcodeGen](https://github.com/yonaskolb/XcodeGen):
+Requires macOS 26+, Xcode 26+, [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 
 ```sh
 brew install xcodegen
@@ -56,13 +79,15 @@ open Sluice.xcodeproj
 
 ## Testing
 
-Core logic is a Swift Package and tests run without Xcode:
+Core logic, the Launch Services layer and the CLI are a Swift package and test without
+Xcode:
 
 ```sh
 swift test
+swift run sluice --help
 ```
 
-Discovery / System layer tests run via Xcode:
+App tests run via Xcode:
 
 ```sh
 xcodebuild test -scheme Sluice -destination 'platform=macOS'
@@ -70,12 +95,18 @@ xcodebuild test -scheme Sluice -destination 'platform=macOS'
 
 ## Project layout
 
-- `Sources/SluiceCore/` — pure-Swift rule engine, router, models. No AppKit.
-- `Tests/SluiceCoreTests/` — unit tests for Core.
-- `Sluice/App/` — `@main` entry point, AppDelegate, Info.plist.
-- `Sluice/Discovery/` — Launch Services / NSWorkspace wrappers.
-- `Sluice/System/` — default-browser registration, URL opening.
-- `Sluice/UI/` — SwiftUI menu bar + preferences.
+- `Sources/SluiceCore/` — rule engine, router, models, rule file and route history. No AppKit.
+- `Sources/SluiceSystem/` — Launch Services / NSWorkspace: browser and app discovery,
+  default-browser registration, URL opening.
+- `Sources/sluice/` — the CLI.
+- `Tests/` — unit tests for the three.
+- `Sluice/App/` — `@main` entry point, AppDelegate, coordinator, Info.plist.
+- `Sluice/UI/` — SwiftUI window, menu bar extra, ⌥-click chooser.
+- `skills/sluice/` — the agent skill.
+
+Debug builds answer `sluice://page/<rules|activity|general>`, `sluice://add-rule`,
+`sluice://override` and `sluice://snapshot?path=<png>`, which writes the front window to a
+PNG without Screen Recording permission. Use them to check UI changes from a terminal.
 
 ## Releasing
 
@@ -85,7 +116,8 @@ xcodebuild test -scheme Sluice -destination 'platform=macOS'
 gh release create v<version> release-artifacts/Sluice-<version>.zip
 ```
 
-The Homebrew Cask formula lives in [mikitahimpel/homebrew-sluice](https://github.com/mikitahimpel/homebrew-sluice) — update its `version` and `sha256` after each release.
+The Homebrew Cask formula lives in [mikitahimpel/homebrew-sluice](https://github.com/mikitahimpel/homebrew-sluice) — update its `version` and `sha256` after each release. From 0.2.0 it also needs
+`binary "#{appdir}/Sluice.app/Contents/Helpers/sluice"` and `depends_on macos: ">= :tahoe"`.
 
 ## License
 

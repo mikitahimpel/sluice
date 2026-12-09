@@ -3,86 +3,62 @@ import SwiftUI
 import SluiceCore
 
 struct MenuBarContent: View {
-    @ObservedObject var coordinator: AppCoordinator
+    let coordinator: AppCoordinator
+    @Environment(\.openWindow) private var openWindow
+
+    /// Routes listed in the menu; the window's Activity page has the rest.
+    private static let menuRouteLimit = 8
 
     var body: some View {
-        let resolver = coordinator.browserResolver
-        let isSluiceDefault = coordinator.isSluiceDefault
-        let ruleCount = coordinator.ruleSet.rules.filter(\.enabled).count
-
-        if isSluiceDefault {
-            Text(activeHeaderText(ruleCount: ruleCount))
-                .font(.system(size: 12))
+        if coordinator.isSluiceDefault {
+            Text(statusText)
         } else {
-            Button("⚠ Set Sluice as default browser") {
-                coordinator.defaultBrowserClient.requestBecomeDefault()
+            Button("Make Sluice the Default Browser…", systemImage: "exclamationmark.triangle") {
+                coordinator.requestBecomeDefault()
             }
         }
 
         Divider()
 
-        OpenPreferencesButton()
-
-        Divider()
-
-        RecentRoutesMenu(coordinator: coordinator, resolver: resolver)
-
-        Divider()
-
-        Button("Quit Sluice") {
-            NSApp.terminate(nil)
+        Button("Open Sluice…") {
+            openWindow(id: MainWindow.id)
+            NSApp.activate()
         }
-        .keyboardShortcut("q")
-    }
+            .keyboardShortcut(",")
 
-    private func activeHeaderText(ruleCount: Int) -> String {
-        switch ruleCount {
-        case 0: return "Routing — no rules yet"
-        case 1: return "Routing through 1 rule"
-        default: return "Routing through \(ruleCount) rules"
-        }
-    }
-}
-
-private struct OpenPreferencesButton: View {
-    @Environment(\.openSettings) private var openSettings
-
-    var body: some View {
-        Button("Preferences…") {
-            // LSUIElement apps must explicitly activate before openSettings,
-            // otherwise the Settings window opens behind the active app.
-            NSApp.activate(ignoringOtherApps: true)
-            openSettings()
-        }
-        .keyboardShortcut(",")
-    }
-}
-
-private struct RecentRoutesMenu: View {
-    let coordinator: AppCoordinator
-    let resolver: BrowserDisplayNameResolver
-
-    var body: some View {
-        Menu("Recent routes") {
-            let events = Array(coordinator.routeLog.recent().prefix(10))
+        Menu("Recent Links") {
+            let events = coordinator.recentRoutes.prefix(Self.menuRouteLimit)
             if events.isEmpty {
-                Button("No links routed yet") {}.disabled(true)
+                Text("No links routed yet")
             } else {
                 ForEach(Array(events.enumerated()), id: \.offset) { _, event in
                     Text(label(for: event))
                 }
             }
         }
+
+        Divider()
+
+        Button("Quit Sluice") { NSApp.terminate(nil) }
+            .keyboardShortcut("q")
+    }
+
+    private var statusText: String {
+        let count = coordinator.ruleSet.rules.filter(\.enabled).count
+        switch count {
+        case 0: return "Every link opens in \(fallbackName)"
+        case 1: return "Routing with 1 rule"
+        default: return "Routing with \(count) rules"
+        }
+    }
+
+    private var fallbackName: String {
+        coordinator.browserResolver.displayName(for: coordinator.ruleSet.defaultBrowser)
     }
 
     private func label(for event: RouteEvent) -> String {
-        let left = event.url.host ?? truncate(event.url.absoluteString, to: 36)
-        let right = resolver.displayName(for: event.target)
-        return "\(left)  →  \(right)"
-    }
-
-    private func truncate(_ s: String, to limit: Int) -> String {
-        guard s.count > limit else { return s }
-        return String(s.prefix(limit - 1)) + "…"
+        let host = event.url.host() ?? event.url.absoluteString
+        let browser = coordinator.browserResolver.displayName(for: event.target)
+        return "\(host)  →  \(browser)"
     }
 }

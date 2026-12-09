@@ -92,3 +92,28 @@ final class RuleStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.fileURL.path))
     }
 }
+
+final class RuleStoreSymlinkTests: XCTestCase {
+    func testSaveWritesThroughASymbolicLink() throws {
+        let fileManager = FileManager.default
+        let root = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let support = root.appendingPathComponent("support", isDirectory: true)
+        let checkout = root.appendingPathComponent("checkout", isDirectory: true)
+        try fileManager.createDirectory(at: support, withIntermediateDirectories: true)
+        try fileManager.createDirectory(at: checkout, withIntermediateDirectories: true)
+        defer { try? fileManager.removeItem(at: root) }
+        let real = checkout.appendingPathComponent("rules.json")
+        try Data("{}".utf8).write(to: real)
+        let link = support.appendingPathComponent("rules.json")
+        try fileManager.createSymbolicLink(at: link, withDestinationURL: real)
+
+        let store = try FileSystemRuleStore(directory: support)
+        try store.save(RuleSet(defaultBrowser: "app.zen-browser.zen"))
+
+        let attributes = try fileManager.attributesOfItem(atPath: link.path)
+        XCTAssertEqual(attributes[.type] as? FileAttributeType, .typeSymbolicLink)
+        XCTAssertEqual(try store.load().defaultBrowser, "app.zen-browser.zen")
+        let saved = try String(contentsOf: real, encoding: .utf8)
+        XCTAssertTrue(saved.contains("app.zen-browser.zen"))
+    }
+}

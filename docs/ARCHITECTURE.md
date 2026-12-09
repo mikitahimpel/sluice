@@ -4,27 +4,40 @@
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│  App         SluiceApp, AppDelegate                      │  URL events from OS
+│  App         SluiceApp, AppDelegate, AppCoordinator      │  URL events from OS
+├───────────────────────────────┬──────────────────────────┤
+│  UI   window, menu bar extra, │  CLI  `sluice` (Sources/ │
+│       ⌥-click chooser         │       sluice)            │
+├───────────────────────────────┴──────────────────────────┤
+│  SluiceSystem  BrowserCatalog, AppCatalog, SourceDetector│  AppKit / Launch Services
+│                DefaultBrowserClient, URLOpener           │
 ├──────────────────────────────────────────────────────────┤
-│  Core        Router, RuleEngine, Rule, RuleStore,        │  pure Swift, no AppKit
-│              RouteLog, Glob                              │  fully unit-tested
-├──────────────────────────────────────────────────────────┤
-│  Discovery   BrowserCatalog, AppCatalog, SourceDetector  │  AppKit / Launch Services
-├──────────────────────────────────────────────────────────┤
-│  System      DefaultBrowserClient, URLOpener             │  LSSetDefaultHandler,
-│                                                          │  NSWorkspace.open
-├──────────────────────────────────────────────────────────┤
-│  UI          MenuBar + Preferences (SwiftUI)             │  no tests
+│  SluiceCore    Router, RuleEngine, Rule, RuleStore,      │  Foundation only
+│                RuleSetEditing, RuleSetDecoder, RouteLog, │  fully unit-tested
+│                RouteHistoryFile, Glob, SluiceIdentity    │
 └──────────────────────────────────────────────────────────┘
 ```
 
-**Core lives in a Swift Package (`Sources/SluiceCore/`)** so it can be tested
-without an Xcode build. The Xcode app target consumes it as a local SPM
-dependency.
+**Core, System and the CLI are one Swift package** so they test without an Xcode
+build. The app target consumes SluiceCore and SluiceSystem as local package products
+and embeds the CLI in `Contents/Helpers/sluice`.
+
+## App and CLI share state through files
+
+- `rules.json` is the rule set. Both write it; after writing, the CLI posts the
+  distributed notification `com.mikitahimpel.sluice.configDidChange` and the app
+  reloads. The app also reloads when it becomes active.
+- `routes.jsonl` is the route history, written by the app, read by `sluice log`.
+- The menu bar preference lives in the app's defaults domain; the CLI writes it there
+  and posts the same notification.
+- `sluice://settings` opens the window. SwiftUI presents the `Window` scene for it
+  through `handlesExternalEvents`, which matches any incoming URL containing the
+  string, so the match is the whole command URL.
 
 ## Critical Info.plist settings
 
-- `LSUIElement = YES` — menu bar app, no dock icon, **does not steal focus when
+- `CFBundleURLSchemes` also lists `sluice`, for the app's own commands.
+- `LSUIElement = YES` — menu bar app, no dock icon (it joins the Dock while its window is open), **does not steal focus when
   handling a URL**, which keeps `frontmostApplication` accurate at click time.
 - `CFBundleURLTypes` — register `http` and `https` schemes.
 - `LSHandlerRank = Default` — eligible to be system default browser.
@@ -40,9 +53,9 @@ dependency.
    default browser is the fallback.
 4. `URLOpener.open(urls, with: bundleID)` via
    `NSWorkspace.openURLs(_:withApplicationAt:configuration:)`.
-5. Append `RouteEvent` to in-memory `RouteLog` (ring buffer, ~50 entries, not
-   persisted).
-6. App stays alive as a menu bar agent.
+5. Append `RouteEvent` to the in-memory `RouteLog` and to `routes.jsonl`
+   (trimmed to the last 200 once past 256 KB).
+6. App stays alive as a menu bar agent, even with the icon hidden and no window.
 
 ## Rule model
 
@@ -77,9 +90,10 @@ First-match-wins evaluation. No priority scores; ordering = priority.
 
 - **Core**: pure unit tests via `swift test`. Inject fakes for `URLOpener`,
   catalogs, etc. through protocols.
-- **Discovery / System**: light integration tests via XCTest target —
+- **SluiceSystem**: light integration tests via `swift test` —
   validate Safari shows up in `BrowserCatalog`, etc.
-- **UI**: no automated tests.
+- **CLI**: name resolution tests; commands are thin wrappers over Core.
+- **UI**: no automated tests. Debug builds expose `sluice://snapshot` for screenshots.
 
 ## Distribution
 
